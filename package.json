@@ -1,0 +1,19 @@
+{
+  "name": "ts-lessons",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-checking TypeScript exercises, organized by topic",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "test": "tsx --test \"src/**/[0-9][0-9]-*.ts\"",
+    "check": "tsc --noEmit"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
