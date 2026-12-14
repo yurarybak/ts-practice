@@ -80,10 +80,44 @@ const employee01: Employee01 = {
   isActive: true,
 };
 
+const employeeSnapshot01 = { ...employee01 };
+
 const result01 = toContact01(employee01);
 assert.deepEqual(result01, { id: "e-1", name: "Ivan" });
 assert.deepEqual(Object.keys(result01), ["id", "name"]);
 assert.notStrictEqual(result01, employee01);
+assert.deepEqual(employee01, employeeSnapshot01);
+
+// Employee01 → Contact01 works: Employee01 has every field of Contact01.
+const contact01: Contact01 = employee01;
+assert.equal(contact01.name, "Ivan");
+
+// The assignment only changes the static type: department is still in the real object.
+assert.equal("department" in contact01, true);
+assert.deepEqual(Object.keys(contact01), ["id", "name", "department", "isActive"]);
+
+// @ts-expect-error - Contact01 has no department and isActive, so it is not an Employee01
+const employeeFromContact01: Employee01 = result01;
+
+function greetContact01(contact: Contact01): string {
+  return `Hello, ${contact.name}`;
+}
+
+// A fresh literal with an extra field is rejected by excess property checking...
+// @ts-expect-error - department does not exist in type Contact01
+greetContact01({ id: "c-1", name: "Olha", department: "HR" });
+
+// ...but an existing variable with the same fields is accepted structurally.
+const contactWithDepartment01 = { id: "c-1", name: "Olha", department: "HR" };
+assert.equal(greetContact01(contactWithDepartment01), "Hello, Olha");
+
+/*
+ * Why `const contact: Contact01 = employee01` compiles but keeps department:
+ * TypeScript types are structural and exist only at compile time. Employee01 has all fields
+ * of Contact01, so the assignment is allowed, and contact01 is the same object as employee01
+ * seen through a narrower type. Nothing runs to remove fields: to drop department you must
+ * build a new object, as toContact01() does.
+ */
 
 // #endregion
 
@@ -154,11 +188,15 @@ function parseRegistration02(input: unknown): RegisterAccountDto02 {
   const trimmedEmail = email.trim();
   const trimmedDisplayName = displayName.trim();
 
+  // Exactly one "@", with non-empty parts on both sides and no whitespace anywhere.
+  const emailParts = trimmedEmail.split("@");
+
   if (
     !trimmedEmail ||
     !trimmedDisplayName ||
-    trimmedEmail.split("@").length !== 2 ||
-    trimmedEmail.includes(" ")
+    emailParts.length !== 2 ||
+    emailParts.some((part) => part === "") ||
+    /\s/.test(trimmedEmail)
   ) {
     throw new Error("Invalid registration payload");
   }
@@ -179,6 +217,58 @@ assert.deepEqual(
     displayName: "Ivan",
   },
 );
+
+// Extra fields are allowed in the input but never reach the result.
+const registrationInput02 = {
+  email: "  admin@example.com ",
+  displayName: " Root ",
+  role: "admin",
+  passwordHash: "HASH",
+  isAdmin: true,
+};
+const registrationSnapshot02 = { ...registrationInput02 };
+const registration02 = parseRegistration02(registrationInput02);
+
+assert.deepEqual(registration02, { email: "admin@example.com", displayName: "Root" });
+assert.deepEqual(Object.keys(registration02), ["email", "displayName"]);
+assert.notStrictEqual(registration02, registrationInput02);
+assert.deepEqual(registrationInput02, registrationSnapshot02);
+
+const invalidRegistrations02: unknown[] = [
+  null,
+  [],
+  42,
+  "user@example.com",
+  {},
+  { email: "user@example.com" },
+  { email: 42, displayName: "Ivan" },
+  { email: "user@example.com", displayName: false },
+  { email: "   ", displayName: "Ivan" },
+  { email: "user@example.com", displayName: "   " },
+  { email: "user.example.com", displayName: "Ivan" },
+  { email: "a@@b", displayName: "Ivan" },
+  { email: "@b", displayName: "Ivan" },
+  { email: "a@", displayName: "Ivan" },
+  { email: "us er@example.com", displayName: "Ivan" },
+];
+
+for (const input of invalidRegistrations02) {
+  assert.throws(() => parseRegistration02(input), {
+    message: "Invalid registration payload",
+  });
+}
+
+const literalWithRole02: RegisterAccountDto02 = {
+  email: "user@example.com",
+  displayName: "Ivan",
+  // @ts-expect-error - a fresh RegisterAccountDto02 literal cannot have role
+  role: "admin",
+};
+
+// A variable with compatible fields and an extra role is assignable structurally.
+const payloadWithRole02 = { email: "user@example.com", displayName: "Ivan", role: "admin" };
+const structuralDto02: RegisterAccountDto02 = payloadWithRole02;
+assert.equal("role" in structuralDto02, true);
 
 // #endregion
 
@@ -258,11 +348,65 @@ assert.strictEqual(parsePort03(" 3000 "), 3000);
 assert.strictEqual(parsePort03(443), 443);
 assert.strictEqual(isPort03(65535), true);
 assert.strictEqual(isPort03("443"), false);
-try {
-  parsePort03("080");
-} catch (e) {
-  assert.strictEqual((e as Error).message, "Invalid server port");
+
+// Boundaries and valid strings.
+assert.strictEqual(parsePort03(1), 1);
+assert.strictEqual(parsePort03(65535), 65535);
+assert.strictEqual(parsePort03("1"), 1);
+assert.strictEqual(parsePort03(" 65535\n"), 65535);
+assert.strictEqual(parsePort03("80"), 80);
+
+const invalidPorts03: unknown[] = [
+  0,
+  65536,
+  -1,
+  3.5,
+  NaN,
+  Infinity,
+  -Infinity,
+  "",
+  "   ",
+  "0",
+  "080",
+  "1e3",
+  "3.5",
+  "0x50",
+  "+80",
+  "65536",
+  true,
+  null,
+  undefined,
+  [80],
+  { port: 80 },
+];
+
+for (const input of invalidPorts03) {
+  assert.throws(() => parsePort03(input), { message: "Invalid server port" });
 }
+
+// isPort03 accepts only numbers, never numeric strings.
+assert.strictEqual(isPort03(1), true);
+assert.strictEqual(isPort03(0), false);
+assert.strictEqual(isPort03(65536), false);
+assert.strictEqual(isPort03(80.5), false);
+assert.strictEqual(isPort03("80"), false);
+
+// Type narrowing: inside the if, value is a number.
+const portSetting03: unknown = 8080;
+if (isPort03(portSetting03)) {
+  const narrowedPort03: number = portSetting03;
+  assert.strictEqual(narrowedPort03.toFixed(0), "8080");
+}
+
+// @ts-expect-error - without the guard, an unknown value is not a number
+const unguardedPort03: number = portSetting03;
+
+/*
+ * Why `process.env.PORT as unknown as number` does not solve the task:
+ * the double cast only silences the compiler. At runtime the value is still a string (or
+ * undefined), so "080", "abc" or a missing variable pass through unchecked, and code that
+ * expects a number gets a string. A real check has to run at runtime, as parsePort03() does.
+ */
 
 // #endregion
 
@@ -398,6 +542,63 @@ const webhook04 = parseStationUpdateWebhook04(
     '"stationId":"st-1","price":52.4,"active":true}}'
 );
 assert.strictEqual(webhook04.payload.price, 52.4);
+const webhookPrice04: number = webhook04.payload.price;
+assert.strictEqual(webhookPrice04, 52.4);
+
+// price: 0 and active: false are valid values.
+assert.deepEqual(
+  parseStationUpdateWebhook04(
+    '{"event":"station.updated","payload":{"stationId":"st-2","price":0,"active":false}}',
+  ),
+  { event: "station.updated", payload: { stationId: "st-2", price: 0, active: false } },
+);
+
+const invalidWebhooks04 = [
+  '{"event":"station.deleted","payload":{"stationId":"st-1","price":1,"active":true}}',
+  '{"event":"station.updated"}',
+  '{"event":"station.updated","payload":[]}',
+  '{"event":"station.updated","payload":null}',
+  '{"event":"station.updated","payload":{"stationId":" ","price":1,"active":true}}',
+  '{"event":"station.updated","payload":{"stationId":"st-1","price":"52","active":true}}',
+  '{"event":"station.updated","payload":{"stationId":"st-1","price":-1,"active":true}}',
+  '{"event":"station.updated","payload":{"stationId":"st-1","price":1,"active":"yes"}}',
+  "[]",
+  "null",
+  '{"event":"station.updated",',
+];
+
+for (const raw of invalidWebhooks04) {
+  assert.throws(() => parseStationUpdateWebhook04(raw), {
+    message: "Invalid station webhook",
+  });
+}
+
+// The guard narrows unknown, and extra fields stay in the input object.
+const webhookWithExtras04: unknown = JSON.parse(
+  '{"event":"station.updated","source":"partner-api",' +
+    '"payload":{"stationId":" st-3 ","price":10,"active":true,"fuel":"A95"}}',
+);
+
+// Before the guard (the else branch below never returns, so TS narrows after the if).
+// @ts-expect-error - without the guard, unknown has no payload property
+const unguardedPayload04 = () => webhookWithExtras04.payload;
+
+if (isStationUpdateWebhook04(webhookWithExtras04)) {
+  const stationId04: string = webhookWithExtras04.payload.stationId;
+  assert.strictEqual(stationId04, " st-3 ");
+  assert.equal("source" in webhookWithExtras04, true);
+  assert.equal("fuel" in webhookWithExtras04.payload, true);
+} else {
+  assert.fail("A valid webhook with extra fields must pass the guard");
+}
+
+/*
+ * Validation vs DTO cleaning:
+ * validation answers "does this value match the contract?" and keeps the object as it is,
+ * extra fields included (here: source, fuel, and the untrimmed stationId). Cleaning builds a
+ * new object with only the allowed fields in a normalized form. Before passing data further
+ * (storing or returning it), you usually do both: validate, then map to a clean DTO.
+ */
 
 // #endregion
 
@@ -504,5 +705,62 @@ assert.deepEqual(dto05, {
   role: "viewer",
   isActive: true
 });
+
+// The secret fields are absent at runtime, not only in the type.
+assert.deepEqual(Object.keys(dto05), ["id", "email", "role", "isActive"]);
+assert.equal(JSON.stringify(dto05).includes("passwordHash"), false);
+assert.equal(JSON.stringify(dto05).includes("internalNote"), false);
+assert.equal(JSON.stringify(dto05).includes("HASH"), false);
+
+// New reference, and the entity is not mutated.
+assert.notStrictEqual(dto05, entity05);
+assert.equal(entity05.passwordHash, "HASH");
+assert.equal(entity05.internalNote, "private");
+
+const admin05: UserEntity05 = {
+  id: "u-2",
+  email: "admin@example.com",
+  role: "admin",
+  isActive: false,
+  passwordHash: "HASH-2",
+  internalNote: null,
+};
+
+const users05: readonly UserEntity05[] = [admin05, entity05];
+const dtos05 = toPublicUsers05(users05);
+
+assert.equal(dtos05.length, 2);
+assert.deepEqual(
+  dtos05.map((dto) => dto.id),
+  ["u-2", "u-1"],
+);
+assert.equal(JSON.stringify(dtos05).includes("HASH"), false);
+assert.notStrictEqual(dtos05[0], admin05);
+assert.deepEqual(users05, [admin05, entity05]);
+assert.deepEqual(toPublicUsers05([]), []);
+
+// Structural assignment compiles, but it does not clean the object.
+const publicUser05: PublicUserDto05 = entity05;
+assert.equal("passwordHash" in publicUser05, true);
+assert.equal(JSON.stringify(publicUser05).includes("HASH"), true);
+
+const wrongRole05: PublicUserDto05 = {
+  id: "u-3",
+  email: "x@example.com",
+  // @ts-expect-error - "owner" is not a valid role
+  role: "owner",
+  isActive: true,
+};
+
+// @ts-expect-error - isActive is required in PublicUserDto05
+const missingField05: PublicUserDto05 = { id: "u-4", email: "y@example.com", role: "viewer" };
+
+/*
+ * Why Omit alone does not make an API response safe:
+ * Omit only removes keys from the type. Thanks to structural typing, a full UserEntity05 is
+ * still assignable to PublicUserDto05, so `return user` compiles, and JSON.stringify then sends
+ * passwordHash and internalNote to the client. Safety needs a runtime step that builds a new
+ * object with only the public fields, as toPublicUser05() does.
+ */
 
 // #endregion

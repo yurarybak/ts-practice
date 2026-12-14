@@ -57,6 +57,23 @@ assert.equal(hasPermission06("admin", "canDelete"), true);
 assert.equal(hasPermission06("editor", "canDelete"), false);
 assert.equal(hasPermission06("viewer", "canDelete"), false);
 
+assert.equal(hasPermission06("admin", "canWrite"), true);
+assert.equal(hasPermission06("editor", "canWrite"), true);
+assert.equal(hasPermission06("viewer", "canWrite"), false);
+assert.equal(hasPermission06("viewer", "canRead"), true);
+
+// @ts-expect-error - "guest" is not an AccessRole06
+const unknownRole06 = () => hasPermission06("guest", "canRead");
+
+// @ts-expect-error - "canPublish" is not a key of PermissionSet06
+const unknownPermission06 = () => hasPermission06("admin", "canPublish");
+
+// @ts-expect-error - Record requires every role, and "viewer" is missing
+const incompletePermissions06: RolePermissions06 = {
+  admin: { canRead: true, canWrite: true, canDelete: true },
+  editor: { canRead: true, canWrite: true, canDelete: false },
+};
+
 // #endregion
 
 // #region 7. Partial + Omit — оновлення товару
@@ -115,21 +132,31 @@ assert.deepEqual(
   },
 );
 
-// assert.deepEqual(
-//   patchCatalogItem07(catalogItem, {
-//     // @ts-expect-error - Error: Object literal may only specify known properties, and 'id' does not exist in type 'Partial<Omit<CatalogItem07, "id" | "createdAt">>'.
-//     id: "2",
-//     title: "Updated title",
-//     price: 10,
-//   }),
-//   {
-//     id: "1",
-//     title: "Updated title",
-//     price: 10,
-//     inStock: true,
-//     createdAt,
-//   },
-// );
+// An empty patch returns an equal copy, not the same object.
+const unchangedItem07 = patchCatalogItem07(catalogItem, {});
+assert.deepEqual(unchangedItem07, catalogItem);
+assert.notStrictEqual(unchangedItem07, catalogItem);
+
+// The original is not mutated, and id/createdAt stay the same.
+const patchedItem07 = patchCatalogItem07(catalogItem, { inStock: false });
+assert.equal(catalogItem.inStock, true);
+assert.equal(patchedItem07.inStock, false);
+assert.equal(patchedItem07.id, "1");
+assert.equal(patchedItem07.createdAt, createdAt);
+
+// The calls are wrapped in functions so the invalid patches never run.
+const patchId07 = () =>
+  patchCatalogItem07(catalogItem, {
+    // @ts-expect-error - id cannot be changed through a patch
+    id: "2",
+    title: "Updated title",
+  });
+
+const patchCreatedAt07 = () =>
+  patchCatalogItem07(catalogItem, {
+    // @ts-expect-error - createdAt cannot be changed through a patch
+    createdAt: new Date(0),
+  });
 
 // #endregion
 
@@ -171,6 +198,25 @@ function getClientConfig08(): ClientConfig08 {
 assert.deepEqual(getClientConfig08(), {
   apiUrl: "https://api.example.com",
   retryCount: 3,
+});
+
+// The secret fields are absent at runtime, not only hidden by the type.
+const clientConfig08 = getClientConfig08();
+assert.deepEqual(Object.keys(clientConfig08), ["apiUrl", "retryCount"]);
+assert.equal("adminToken" in clientConfig08, false);
+assert.equal("environment" in clientConfig08, false);
+
+const changeApiUrl08 = () => {
+  // @ts-expect-error - apiUrl is readonly in ClientConfig08
+  clientConfig08.apiUrl = "https://evil.example.com";
+};
+
+// The original system config is unchanged.
+assert.deepEqual(SYSTEM_CONFIG, {
+  apiUrl: "https://api.example.com",
+  retryCount: 3,
+  adminToken: "super-secret-admin-token",
+  environment: "production",
 });
 
 // #endregion

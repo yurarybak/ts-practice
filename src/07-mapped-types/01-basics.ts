@@ -56,7 +56,10 @@ type MyOptional01<T> = {
 
 type CustomerPatch01 = MyOptional01<CustomerProfile01>;
 
-function patchCustomer01(source: CustomerProfile01, patch: CustomerPatch01) {
+function patchCustomer01(
+  source: CustomerProfile01,
+  patch: CustomerPatch01,
+): CustomerProfile01 {
   return {
     ...source,
     ...patch,
@@ -70,6 +73,43 @@ assert.deepEqual(
   ),
   { id: "1", displayName: "Ann", age: 0, verified: false },
 );
+
+const customer01: CustomerProfile01 = {
+  id: "1",
+  displayName: "Ann",
+  age: 25,
+  verified: true,
+};
+const customerSnapshot01 = { ...customer01 };
+
+// One field.
+assert.deepEqual(patchCustomer01(customer01, { displayName: "Anna" }), {
+  ...customer01,
+  displayName: "Anna",
+});
+
+// Two fields, including id (allowed on purpose in this exercise).
+assert.deepEqual(patchCustomer01(customer01, { id: "2", age: 26 }), {
+  id: "2",
+  displayName: "Ann",
+  age: 26,
+  verified: true,
+});
+
+// An empty patch returns an equal copy, not the same object.
+const emptyPatched01 = patchCustomer01(customer01, {});
+assert.deepEqual(emptyPatched01, customer01);
+assert.notStrictEqual(emptyPatched01, customer01);
+
+// source is never mutated.
+assert.deepEqual(customer01, customerSnapshot01);
+
+// Every field of CustomerPatch01 is optional.
+const emptyPatch01: CustomerPatch01 = {};
+assert.deepEqual(emptyPatch01, {});
+
+// @ts-expect-error - age must be a number, not a string
+const wrongAgePatch01: CustomerPatch01 = { age: "25" };
 
 // #endregion
 
@@ -143,6 +183,30 @@ assert.deepEqual(resolveWorkerConfig02({}), {
   enabled: true,
   concurrency: 4,
 });
+
+// Partial data: only the missing fields get defaults.
+assert.deepEqual(resolveWorkerConfig02({ host: "worker.local", concurrency: 0 }), {
+  host: "worker.local",
+  port: 3000,
+  enabled: true,
+  concurrency: 0,
+});
+
+// Full data is kept as is, in a new object; raw is not mutated.
+const rawConfig02: RawWorkerConfig02 = {
+  host: "queue.local",
+  port: 8080,
+  enabled: false,
+  concurrency: 16,
+};
+const rawSnapshot02 = { ...rawConfig02 };
+const resolvedConfig02 = resolveWorkerConfig02(rawConfig02);
+assert.deepEqual(resolvedConfig02, rawConfig02);
+assert.notStrictEqual(resolvedConfig02, rawConfig02);
+assert.deepEqual(rawConfig02, rawSnapshot02);
+
+// @ts-expect-error - every field of WorkerConfig02 is required, and concurrency is missing
+const incompleteConfig02: WorkerConfig02 = { host: "localhost", port: 3000, enabled: true };
 
 // #endregion
 
@@ -218,6 +282,28 @@ assert.deepEqual(
     isValid: true,
   },
 );
+
+const frozenMetric03: FrozenMetric03 = { code: "temp", value: 20, isValid: true };
+
+// This check must come before assert.deepEqual(frozenMetric03, ...): that call is an
+// `asserts actual is T` signature, so it narrows frozenMetric03 to a writable type.
+const changeFrozenValue03 = () => {
+  // @ts-expect-error - value is readonly in FrozenMetric03
+  frozenMetric03.value = 25;
+};
+
+const metricSnapshot03 = { ...frozenMetric03 };
+
+const mutableMetric03 = updateMetric03(frozenMetric03, 22);
+assert.deepEqual(mutableMetric03, { code: "temp", value: 22, isValid: true });
+assert.notStrictEqual(mutableMetric03, frozenMetric03);
+assert.deepEqual(frozenMetric03, metricSnapshot03);
+
+// MutableMetric03 can be changed after creation.
+mutableMetric03.value = 25;
+mutableMetric03.isValid = false;
+assert.equal(mutableMetric03.value, 25);
+assert.equal(frozenMetric03.value, 20);
 
 // #endregion
 

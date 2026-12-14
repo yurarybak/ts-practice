@@ -45,6 +45,24 @@ assert.equal(isActiveSubscription11("expired"), false);
 // @ts-expect-error - Error: Type '"expired"' is not assignable to type 'ActiveSubscriptionStatus11'.
 const invalidStatus: ActiveSubscriptionStatus11 = "expired";
 
+// The guard narrows the type: inside the if, status is ActiveSubscriptionStatus11.
+const allStatuses11: SubscriptionStatus11[] = ["trial", "active", "paused", "cancelled", "expired"];
+const activeStatuses11: ActiveSubscriptionStatus11[] = [];
+
+for (const status of allStatuses11) {
+  if (isActiveSubscription11(status)) {
+    activeStatuses11.push(status);
+  } else {
+    const inactive11: "cancelled" | "expired" = status;
+    assert.ok(inactive11 === "cancelled" || inactive11 === "expired");
+  }
+}
+
+assert.deepEqual(activeStatuses11, ["trial", "active", "paused"]);
+
+// @ts-expect-error - without the guard, a SubscriptionStatus11 may be "expired"
+const unguardedStatus11: ActiveSubscriptionStatus11 = allStatuses11[0];
+
 // #endregion
 
 // #region 12. Extract — події з Union
@@ -89,6 +107,50 @@ function processSuccessPayment12(event: PaymentSuccessEvent12): string {
   return `Payment ${event.paymentId} succeeded: ${event.amount}`;
 }
 
+const successEvent12: PaymentSuccessEvent12 = {
+  type: "payment.success",
+  paymentId: "pay-1",
+  amount: 250,
+};
+
+assert.equal(processSuccessPayment12(successEvent12), "Payment pay-1 succeeded: 250");
+
+const failedEvent12: PaymentFailed12 = {
+  type: "payment.failed",
+  paymentId: "pay-2",
+  amount: 100,
+};
+
+const createdEvent12: PaymentCreated12 = {
+  type: "payment.created",
+  paymentId: "pay-3",
+  amount: 75,
+};
+
+// @ts-expect-error - a failed event is not a PaymentSuccessEvent12
+const processFailed12 = () => processSuccessPayment12(failedEvent12);
+
+// @ts-expect-error - a created event is not a PaymentSuccessEvent12
+const processCreated12 = () => processSuccessPayment12(createdEvent12);
+
+// Extra: the union of finished payments (success or failed).
+type PaymentFinishedEvent12 = Extract<
+  PaymentEvent12,
+  { type: "payment.success" | "payment.failed" }
+>;
+
+function describeFinishedPayment12(event: PaymentFinishedEvent12): string {
+  return event.type === "payment.success"
+    ? `${event.paymentId}: success`
+    : `${event.paymentId}: failed`;
+}
+
+assert.equal(describeFinishedPayment12(successEvent12), "pay-1: success");
+assert.equal(describeFinishedPayment12(failedEvent12), "pay-2: failed");
+
+// @ts-expect-error - a created event is not finished yet
+const describeCreated12 = () => describeFinishedPayment12(createdEvent12);
+
 // #endregion
 
 // #region 13. NonNullable — гарантоване значення
@@ -125,6 +187,19 @@ assert.equal(requireValue13(false), false);
 assert.equal(requireValue13(""), "");
 assert.throws(() => requireValue13(null), Error);
 assert.throws(() => requireValue13(undefined), Error);
+
+// The result type has no null/undefined: name is accessible without a check.
+// A function return keeps the full union type (a local const would be narrowed by TS).
+function findRecord13(id: string): DatabaseLookupResult13 {
+  return id === "1" ? { id: "1", name: "test" } : null;
+}
+
+const requiredRecord13: { id: string; name: string } = requireValue13(findRecord13("1"));
+assert.equal(requiredRecord13.name, "test");
+assert.throws(() => requireValue13(findRecord13("missing")), Error);
+
+// @ts-expect-error - without requireValue13, the lookup result may be null or undefined
+const unsafeRecord13: { id: string; name: string } = findRecord13("1");
 
 // #endregion
 

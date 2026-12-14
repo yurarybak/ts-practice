@@ -43,6 +43,27 @@ type HasStringId06<T> = T extends { id: string } ? true : false;
 type UserHasId06 = HasStringId06<ApiUser06>;
 type GuestHasId06 = HasStringId06<ApiGuest06>;
 
+const userHasId06: UserHasId06 = true;
+const guestHasId06: GuestHasId06 = false;
+const numericIdHasStringId06: HasStringId06<{ id: number }> = false;
+// Extra fields don't break compatibility.
+const extraFieldsHaveId06: HasStringId06<{ id: string; role: string; active: boolean }> = true;
+
+// The literals also exist at runtime, so they can be checked with assert.
+assert.equal(userHasId06, true);
+assert.equal(guestHasId06, false);
+assert.equal(numericIdHasStringId06, false);
+assert.equal(extraFieldsHaveId06, true);
+
+// @ts-expect-error - ApiUser06 has id: string, so the result is true, not false
+const userHasNoId06: UserHasId06 = false;
+
+// @ts-expect-error - ApiGuest06 has no id, so the result is false, not true
+const guestHasIdTrue06: GuestHasId06 = true;
+
+// @ts-expect-error - id: number is not compatible with { id: string }
+const numericIdTrue06: HasStringId06<{ id: number }> = true;
+
 // #endregion
 
 // #region 7. MyExclude — прибрати Union-варіанти

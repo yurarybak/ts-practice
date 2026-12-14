@@ -84,7 +84,39 @@ class InventoryService01 {
   }
 }
 
-new InventoryService01().getStock(); // 25
+// Registered when the class is defined, before any instance exists.
+assert.equal(SERVICE_REGISTRY_01.has("InventoryService01"), true);
+// The registry holds the constructor itself, not an instance.
+assert.equal(SERVICE_REGISTRY_01.get("InventoryService01"), InventoryService01);
+
+assert.equal(new InventoryService01().getStock(), 25);
+
+// A second class with the same name is rejected when it is defined.
+function defineDuplicateService01() {
+  @RegisterService01
+  class InventoryService01 {
+    getStock(): number {
+      return 0;
+    }
+  }
+  return InventoryService01;
+}
+
+assert.throws(defineDuplicateService01, { message: "Duplicate service: InventoryService01" });
+assert.equal(SERVICE_REGISTRY_01.get("InventoryService01"), InventoryService01);
+
+// Never called: it only holds the compile-time check below.
+function legacyClassDecoratorCheck01() {
+  function LegacyRegister01(
+    target: object,
+    propertyKey: string,
+    descriptor: PropertyDescriptor,
+  ): void {}
+
+  // @ts-expect-error - a legacy (target, propertyKey, descriptor) decorator is not a class decorator
+  @LegacyRegister01
+  class LegacyService01 {}
+}
 
 // #endregion
 
@@ -172,9 +204,29 @@ class PriceService02 {
   }
 }
 
+// Nothing is logged when the decorator is applied or an instance is created.
+// (.length instead of deepEqual(CALL_LOG_02, []): that assertion would narrow the type to never[].)
+assert.equal(CALL_LOG_02.length, 0);
 const prices02 = new PriceService02();
-prices02.format(12.5); // "UAH:12.50"
-prices02.format(0); // "UAH:0.00"
+assert.equal(CALL_LOG_02.length, 0);
+
+// `this` is kept: the private currency field is read correctly.
+assert.equal(prices02.format(12.5), "UAH:12.50");
+assert.equal(prices02.format(0), "UAH:0.00");
+
+assert.deepEqual(CALL_LOG_02, [
+  { method: "format", args: [12.5] },
+  { method: "format", args: [0] },
+]);
+
+// Each entry has its own array: the log stores copies, not one shared args array.
+assert.notStrictEqual(CALL_LOG_02[0]?.args, CALL_LOG_02[1]?.args);
+
+const formatted02: string = prices02.format(5);
+assert.equal(formatted02, "UAH:5.00");
+
+// @ts-expect-error - format() takes a number, not a string
+const formatString02 = () => prices02.format("5");
 
 
 // #endregion
@@ -271,10 +323,34 @@ class DiscountService03 {
 }
 
 const discount03 = new DiscountService03();
-discount03.applyDiscount(200, 0); // 200
-discount03.applyDiscount(200, 25); // 150
-discount03.applyDiscount(200, 100); // 0
-discount03.calls; // 3
+assert.equal(discount03.applyDiscount(200, 0), 200);
+assert.equal(discount03.applyDiscount(200, 25), 150);
+assert.equal(discount03.applyDiscount(200, 100), 0);
+assert.equal(discount03.calls, 3);
+
+// Invalid percents are rejected before the original method runs.
+for (const invalidPercent of [-1, 101, NaN, Infinity]) {
+  assert.throws(() => discount03.applyDiscount(200, invalidPercent), {
+    name: "RangeError",
+    message: "Invalid percent",
+  });
+}
+assert.equal(discount03.calls, 3);
+
+// The factory rejects invalid parameter indexes right away.
+for (const invalidIndex of [-1, 1.5]) {
+  assert.throws(() => ValidatePercent03(invalidIndex), {
+    name: "RangeError",
+    message: "Invalid parameter index",
+  });
+}
+
+const discountedPrice03: number = discount03.applyDiscount(100, 10);
+assert.equal(discountedPrice03, 90);
+
+// Negative type checks are wrapped in functions, so they never run.
+// @ts-expect-error - percent is a number, not a string
+const applyStringPercent03 = () => discount03.applyDiscount(200, "25");
 
 // #endregion
 
@@ -350,11 +426,57 @@ class Customer04 {
 }
 
 const customer04 = new Customer04();
-customer04.name; // "Olena"
-customer04.city; // "Lviv"
+assert.equal(customer04.name, "Olena");
+assert.equal(customer04.city, "Lviv");
 
+// Every new instance gets trimmed values.
+const anotherCustomer04 = new Customer04();
+assert.equal(anotherCustomer04.name, "Olena");
+assert.equal(anotherCustomer04.city, "Lviv");
+
+// Later assignments are not intercepted.
 customer04.name = "  Petro  ";
-customer04.name; // "  Petro  " (подальші записи НЕ перехоплюються)
+assert.equal(customer04.name, "  Petro  ");
+assert.equal(anotherCustomer04.name, "Olena");
+
+// A separate class checks other strings without changing Customer04.
+class Product04 {
+  @TrimField04
+  sku = "SKU-1";
+
+  @TrimField04
+  title = "\t Lamp \n";
+}
+
+const product04 = new Product04();
+assert.equal(product04.sku, "SKU-1");
+assert.equal(product04.title, "Lamp");
+
+// The field stays a string.
+const customerName04: string = customer04.name;
+assert.equal(customerName04, "  Petro  ");
+
+const assignNumberName04 = () => {
+  // @ts-expect-error - name is a string field
+  customer04.name = 42;
+};
+
+// Never called: it only holds the compile-time checks below.
+function invalidFieldDecoratorsCheck04() {
+  function LegacyField04(target: object, propertyKey: string): void {}
+
+  class LegacyCustomer04 {
+    // @ts-expect-error - a legacy (target, propertyKey) decorator is not a modern field decorator
+    @LegacyField04
+    name = "Olena";
+  }
+
+  class Counter04 {
+    // @ts-expect-error - TrimField04 works only on string fields
+    @TrimField04
+    count = 1;
+  }
+}
 
 // #endregion
 
@@ -446,9 +568,28 @@ class Demo05 {
   }
 }
 
+// After the class definition: factories run top-down, decorators are applied bottom-up.
+assert.deepEqual(TRACE_05, [
+  "factory:outer",
+  "factory:inner",
+  "apply:inner",
+  "apply:outer",
+]);
+
 const demo05 = new Demo05();
 const result05 = demo05.run();
 
 assert.strictEqual(result05, "done");
+
+// The call adds exactly three entries: outer wrapper, inner wrapper, original method.
+assert.deepEqual(TRACE_05, [
+  "factory:outer",
+  "factory:inner",
+  "apply:inner",
+  "apply:outer",
+  "call:outer",
+  "call:inner",
+  "original",
+]);
 
 // #endregion

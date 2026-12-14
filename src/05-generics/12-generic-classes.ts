@@ -20,8 +20,6 @@ banner(import.meta.url);
  * Перевір string→number та number→string.
  */
 
-// #endregion
-
 class LruCache56<TKey, TValue> {
   private storage = new Map<TKey, TValue>();
   private readonly capacity: number;
@@ -70,34 +68,61 @@ class LruCache56<TKey, TValue> {
   }
 }
 
-//  * Що перевірити:
-//  * Capacity=2, витіснення, get перед витісненням, перезапис, capacity=0, NaN, 1.5.
-//  * Перевір string→number та number→string.
+// string → number: get() before the overflow protects "1", so "2" is evicted.
 const cache1 = new LruCache56<string, number>(2);
 
 cache1.set("1", 1);
 cache1.set("2", 2);
+assert.equal(cache1.size(), 2);
 
-cache1.get("1");
+assert.equal(cache1.get("1"), 1);
 
 cache1.set("3", 3);
 assert.equal(cache1.has("2"), false);
+assert.equal(cache1.has("1"), true);
+assert.equal(cache1.has("3"), true);
+assert.equal(cache1.size(), 2);
+assert.equal(cache1.get("missing"), undefined);
 
+// Overwriting an existing key updates the value and its recency, without eviction.
+cache1.set("1", 10);
+assert.equal(cache1.size(), 2);
+assert.equal(cache1.get("1"), 10);
+
+cache1.set("4", 4);
+assert.equal(cache1.has("3"), false);
+assert.equal(cache1.has("1"), true);
+
+// Without get(), the oldest key is evicted.
 const cache2 = new LruCache56<number, string>(2);
 
 cache2.set(1, "1");
 cache2.set(2, "2");
-
-cache2.get(1);
-
 cache2.set(3, "3");
-assert.equal(cache1.has("2"), false);
+assert.equal(cache2.has(1), false);
+assert.equal(cache2.get(2), "2");
+assert.equal(cache2.get(3), "3");
 
-// Некоректні значення capacity: 0, NaN, 1.5 (та від'ємні)
+// number → string: get() before the overflow protects 1.
+const cache3 = new LruCache56<number, string>(2);
+
+cache3.set(1, "1");
+cache3.set(2, "2");
+assert.equal(cache3.get(1), "1");
+cache3.set(3, "3");
+assert.equal(cache3.has(2), false);
+assert.equal(cache3.has(1), true);
+
+// Invalid capacity values: 0, NaN, 1.5 and negative numbers.
 assert.throws(() => new LruCache56<string, number>(0));
 assert.throws(() => new LruCache56<string, number>(Number.NaN));
 assert.throws(() => new LruCache56<string, number>(1.5));
 assert.throws(() => new LruCache56<string, number>(-2));
+
+// @ts-expect-error - the value type of LruCache56<string, number> is number
+const setWrongValueType56 = () => cache1.set("5", "five");
+
+// #endregion
 
 // #region 57. StateMachine — типізовані переходи
 /*
